@@ -30,7 +30,7 @@ function extension(type, data, { signal, onData = () => {} } = {}) {
   });
 }
 const bare = ({ mode, origin, destination }) => ({ mode, origin: { lat: origin.lat, lng: origin.lng }, destination: { lat: destination.lat, lng: destination.lng } });
-export const login = (site, trip) => extension('login', { site, trip: trip && bare(trip) });
+export const login = (site, trip, phone, slot = 0) => extension('login', { site, phone, slot, trip: trip && bare(trip) });
 export async function quotes(body, signal, onOffers) {
   if (LIVE) return void await extension('quotes', bare(body), { signal, onData: onOffers });
   onOffers(CATALOG.filter((p) => p.mode === body.mode).map((p) => ({ provider: publicInfo(p), handoff: p.link(body), at: Date.now(), status: 'app_only', reason: '' })));

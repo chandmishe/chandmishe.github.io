@@ -179,7 +179,7 @@ function rideRow(r, q) {
     <span class="who"><b>${esc(x.name)}</b><small>${o.pickupMin != null ? `راننده تا ${fa(o.pickupMin)} دقیقه دیگه` : esc(x.sub)}</small></span>
     <span class="cost">${x.was ? `<s>${fa(x.was)}</s>` : ''}<b>${x.priceFrom ? `<small>${fa(x.priceFrom)} تا</small> ` : ''}${money(x.price)}</b>${diff === 0 && q.priced.length > 1 ? '<em>ارزان‌ترین</em>' : diff > 0 ? `<small class="diff">${fa(diff)} بیشتر</small>` : ''}</span></button>`;
 }
-const blocked = (r) => `<div class="blocked"><i style="background:${r.p.color}"></i><span><b>${r.p.name}</b><small>${esc(r.o.reason)}</small></span>${r.o.code === 'login' ? `<button class="btn small" data-login="${r.o.site}">${LOCAL ? 'باز کردن' : 'ورود'}</button>` : ''}</div>`;
+const blocked = (r) => `<div class="blocked"><i style="background:${r.p.color}"></i><span><b>${r.p.name}</b><small>${esc(r.o.reason)}</small></span>${r.o.code === 'login' && LOCAL ? `<button class="btn small" data-login="${r.o.site}">باز کردن</button>` : ''}</div>`;
 
 /** اپ اسنپ روی گوشی لینک را خودش می‌گیرد و شاید مسیر را پر نکند؛ این لینک حتما در مرورگر باز می‌شود. */
 function webOnly(r) {
@@ -192,6 +192,7 @@ function rideView() {
   const q = rows(), s = S.q[S.mode], times = q.priced.some((r) => r.o.pickupMin != null), old = s.at && Date.now() - s.at > STALE;
   const min = q.priced.find((r) => r.o.routeMin)?.o.routeMin, info = [S.routeInfo && `${fa(S.routeInfo.km)} کیلومتر`, min && `حدود ${fa(min)} دقیقه مسیر`].filter(Boolean).join('، ');
   const bad = q.other.filter((r) => r.o.status !== 'app_only'), app = q.other.filter((r) => r.o.status === 'app_only');
+  const need = [...new Set(bad.filter((r) => r.o.code === 'login').map((r) => r.o.site))];
   const p = q.picked, ready = S.mode === 'courier' && readyList().length > 1;
   return `<div class="fixed">${tabs()}
       <div class="status"><span>${s.loading ? (q.priced.length ? 'بقیه قیمت‌ها در راهه' : 'دارم قیمت می‌گیرم') : info || (LIVE ? 'قیمت‌ها' : 'سرویس‌ها')}</span>
@@ -203,6 +204,7 @@ function rideView() {
       ${q.priced.map((r) => rideRow(r, q)).join('')}
       ${q.waiting.map((w) => `<div class="opt wait" aria-label="در حال گرفتن قیمت ${w.name}">${vehicle(S.mode, '#cfd7e2')}<span class="who"><b>${w.name}</b><small>در حال گرفتن قیمت</small></span><span class="bar"></span></div>`).join('')}
       ${bad.filter((r, i) => bad.findIndex((x) => x.o.site && x.o.site === r.o.site) === i || !r.o.site).map(blocked).join('')}
+      ${!LOCAL && !s.loading && need.length ? phoneForm(need) : ''}
       ${app.map((r) => rideRow(r, q)).join('')}
       ${S.share && (q.priced.length || s.loading || !q.other.length) ? `<p class="note">${q.priced.length || s.loading ? 'با مسافر دیگه هم‌مسیر می‌شی؛ ممکنه بیشتر منتظر بمونی.' : 'برای این مسیر همسفر پیدا نشد. زبانه «ماشین» رو ببین.'}</p>` : ''}
       ${s.failed ? `<p class="empty">${esc(s.failed)}</p>` : ''}
@@ -285,7 +287,7 @@ function openMenu() {
   if (!LOCAL) {
     $('#menu').innerHTML = `<div class="menu-head"><h1>درباره</h1><button class="plain" data-menu="close" aria-label="بستن">${I.close}</button></div>
       <p>یک بار مبدا و مقصد رو بذار، بعد همون مسیر رو در هر سرویس باز کن.</p>
-      <p class="note">این سایت مستقله و به اسنپ، تپسی، الوپیک یا بلد وابسته نیست. مکان‌های اخیر فقط در مرورگر خودت می‌مونن.</p>${LIVE ? '<p class="note">ورود در پنجره خود اسنپ و تپسی انجام می‌شه. شماره، کد و حسابت به چندمیشه نمی‌رسه.</p><div class="accounts"><button class="row" data-login="snapp"><span>حساب اسنپ</span><span class="act">ورود</span></button><button class="row" data-login="tapsi"><span>حساب تپسی</span><span class="act">ورود</span></button></div>' : ''}
+      <p class="note">این سایت مستقله و به اسنپ، تپسی، الوپیک یا بلد وابسته نیست. مکان‌های اخیر فقط در مرورگر خودت می‌مونن.</p>${LIVE ? '' + phoneForm(['snapp', 'tapsi']) : ''}
       <button class="row" data-menu="clear"><span>مکان‌های اخیر</span><span class="act">پاک کردن</span></button>`;
     if (!$('#menu').open) $('#menu').showModal();
     return;
@@ -321,13 +323,33 @@ $('#menu').onchange = (e) => {
   for (const k in aborts) aborts[k].abort(); S.q = { cab: blank(), bike: blank(), courier: blank() }; openMenu();
   if (S.step === 'ride') quote(); else if (S.step !== 'dispatch') render();
 };
-const login = async (site) => {
+const NAMES = { snapp: 'اسنپ', tapsi: 'تپسی' }, logging = new Set();
+const login = async (site, phone, slot) => {
+  if (logging.has(site)) return;
+  if (!LOCAL) logging.add(site); if (S.step === 'ride') render();
+  let ok = false;
   try {
-    const r = await openLogin(site, S.step === 'ride' ? { mode: S.mode, origin: S.origin, destination: S.destination } : null);
+    const r = await openLogin(site, S.step === 'ride' ? { mode: S.mode, origin: S.origin, destination: S.destination } : null, phone, slot);
     if (r.opened) return toast('پنجره کروم باز شد. بعد از انجام کار، قیمت‌ها رو تازه کن.');
-    if (r.ok) { toast('ورود انجام شد'); if (S.step === 'ride') quote(); }
-  } catch (e) { toast(e.message); }
+    ok = r.ok;
+  } catch (e) { toast(e.message); } finally { logging.delete(site); if (S.step === 'ride') render(); }
+  if (ok) { toast(`وارد ${NAMES[site]} شدی`); if (S.step === 'ride') quote(); }
 };
+/** شماره یک بار؛ افزونه آن را در صفحه رسمی هر سرویس می‌زند. شماره ذخیره نمی‌شود و به سرور چندمیشه نمی‌رود. */
+const phoneForm = (sites) => {
+  const busy = sites.filter((x) => logging.has(x)), names = (l) => l.map((x) => NAMES[x]).join(' و ');
+  if (busy.length) return `<p class="note" role="status">کد پیامکی رو توی پنجره ${names(busy)} بزن. بعدش قیمت‌ها همین‌جا میان.</p>`;
+  return `<form class="phone" data-sites="${sites.join()}"><label class="field">شماره موبایلت<input name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="۰۹۱۲۳۴۵۶۷۸۹" required></label>
+    <button class="btn go">گرفتن کد ${names(sites)}</button><p class="note">شماره فقط به ${names(sites)} می‌ره و کد رو توی پنجره خودشون می‌زنی. با ادامه، قوانین ${sites.length > 1 ? 'هر دو' : 'اون سرویس'} رو قبول می‌کنی.</p></form>`;
+};
+document.addEventListener('submit', (e) => {
+  const f = e.target; if (!f.matches('form.phone')) return;
+  e.preventDefault(); e.stopPropagation();
+  const phone = f.elements.phone.value.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d+]/g, '').replace(/^(\+98|0098|98)(?=9)/, '0').replace(/^9/, '09');
+  if (!/^09\d{9}$/.test(phone)) return toast('شماره موبایل رو کامل بزن، مثل ۰۹۱۲۳۴۵۶۷۸۹');
+  if ($('#menu').open) $('#menu').close();
+  f.dataset.sites.split(',').forEach((x, i) => login(x, phone, i));
+}, true);
 
 /* ---------- رویدادها ---------- */
 async function poll(id) {
