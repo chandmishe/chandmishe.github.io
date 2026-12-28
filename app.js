@@ -1,7 +1,7 @@
 import { PLACES } from './places.js';
 import { I, vehicle } from './icons.js';
 import { createMap, baladStyle } from './map.js';
-import { LIVE, api, quotes } from './backend.js';
+import { LIVE, LOCAL, api, login as openLogin, quotes } from './backend.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -179,8 +179,15 @@ function rideRow(r, q) {
     <span class="who"><b>${esc(x.name)}</b><small>${o.pickupMin != null ? `راننده تا ${fa(o.pickupMin)} دقیقه دیگه` : esc(x.sub)}</small></span>
     <span class="cost">${x.was ? `<s>${fa(x.was)}</s>` : ''}<b>${x.priceFrom ? `<small>${fa(x.priceFrom)} تا</small> ` : ''}${money(x.price)}</b>${diff === 0 && q.priced.length > 1 ? '<em>ارزان‌ترین</em>' : diff > 0 ? `<small class="diff">${fa(diff)} بیشتر</small>` : ''}</span></button>`;
 }
-const blocked = (r) => `<div class="blocked"><i style="background:${r.p.color}"></i><span><b>${r.p.name}</b><small>${esc(r.o.reason)}</small></span>${r.o.code === 'login' ? `<button class="btn small" data-login="${r.o.site}">باز کردن</button>` : ''}</div>`;
+const blocked = (r) => `<div class="blocked"><i style="background:${r.p.color}"></i><span><b>${r.p.name}</b><small>${esc(r.o.reason)}</small></span>${r.o.code === 'login' ? `<button class="btn small" data-login="${r.o.site}">${LOCAL ? 'باز کردن' : 'ورود'}</button>` : ''}</div>`;
 
+/** اپ اسنپ روی گوشی لینک را خودش می‌گیرد و شاید مسیر را پر نکند؛ این لینک حتما در مرورگر باز می‌شود. */
+function webOnly(r) {
+  const u = r.o.handoff, ua = navigator.userAgent;
+  if (!u.startsWith('https://app.snapp.taxi/')) return null;
+  if (/android/i.test(ua)) return `intent://${u.slice(8)}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u)};end`;
+  return /iphone|ipad|ipod/i.test(ua) ? `x-safari-${u}` : null;
+}
 function rideView() {
   const q = rows(), s = S.q[S.mode], times = q.priced.some((r) => r.o.pickupMin != null), old = s.at && Date.now() - s.at > STALE;
   const min = q.priced.find((r) => r.o.routeMin)?.o.routeMin, info = [S.routeInfo && `${fa(S.routeInfo.km)} کیلومتر`, min && `حدود ${fa(min)} دقیقه مسیر`].filter(Boolean).join('، ');
@@ -192,7 +199,7 @@ function rideView() {
       ${times ? `<div class="sorts"><button data-sort="price" aria-pressed="${S.sort === 'price'}">ارزان‌ترین</button><button data-sort="time" aria-pressed="${S.sort === 'time'}">زودتر به مبدا می‌رسه</button></div>` : ''}</div>
     <div class="body list" aria-live="polite">
       ${LIVE ? '' : '<p class="note">قیمت زنده هنوز وصل نیست. هر سرویس رو باز کنی، قیمتش رو همون‌جا می‌بینی.</p>'}
-      ${LIVE && S.mode === 'courier' ? `<button class="pkg" data-act="pkg">${I.edit}<span>بسته ${esc(S.pkg.weightKg)} کیلویی${S.pkg.note ? `، ${esc(S.pkg.note)}` : ''}</span></button>` : ''}
+      ${LOCAL && S.mode === 'courier' ? `<button class="pkg" data-act="pkg">${I.edit}<span>بسته ${esc(S.pkg.weightKg)} کیلویی${S.pkg.note ? `، ${esc(S.pkg.note)}` : ''}</span></button>` : ''}
       ${q.priced.map((r) => rideRow(r, q)).join('')}
       ${q.waiting.map((w) => `<div class="opt wait" aria-label="در حال گرفتن قیمت ${w.name}">${vehicle(S.mode, '#cfd7e2')}<span class="who"><b>${w.name}</b><small>در حال گرفتن قیمت</small></span><span class="bar"></span></div>`).join('')}
       ${bad.filter((r, i) => bad.findIndex((x) => x.o.site && x.o.site === r.o.site) === i || !r.o.site).map(blocked).join('')}
@@ -203,7 +210,7 @@ function rideView() {
       ${p?.x && !['main', '1', 'STANDARD'].includes(p.x.id) && !p.p.note ? `<p class="note">در اپ، «${esc(p.x.name)}» رو انتخاب کن.</p>` : ''}
       ${p?.p.note ? `<p class="note">${esc(p.p.note)}</p>` : ''}
     </div>
-    <div class="foot">${ready ? '<button class="btn line" data-act="race">اولین راننده‌ای که قبول کرد</button>' : ''}
+    <div class="foot">${p && webOnly(p) ? `<a class="plain" href="${esc(webOnly(p))}">مسیر توی اپ اسنپ پر نشد؟ با نسخه وب باز کن</a>` : ''}${ready ? '<button class="btn line" data-act="race">اولین راننده‌ای که قبول کرد</button>' : ''}
       ${p ? `<a class="btn go" data-act="open" href="${esc(p.o.handoff)}" target="_blank" rel="noopener noreferrer">ادامه در ${esc(p.p.name)}${p.x ? `، ${fa(p.x.price)} تومان` : ''}</a>` : `<button class="btn go" disabled>${s.loading ? 'منتظر اولین قیمت' : q.other.length ? 'فعلا قیمتی نرسید' : 'گزینه‌ای برای این مسیر نیست'}</button>`}</div>`;
 }
 
@@ -275,10 +282,10 @@ $('#hits').onclick = (e) => { const b = e.target.closest('[data-hit]'); if (!b) 
 /* ---------- منو ---------- */
 function openMenu() {
   const names = { normal: 'عادی', one_error: 'خطای یک سرویس', race: 'قبول هم‌زمان دو راننده', cancel_fail: 'لغو ناموفق', lost_create: 'نرسیدن جواب ثبت', nobody: 'هیچ راننده‌ای قبول نمی‌کند' };
-  if (!LIVE) {
+  if (!LOCAL) {
     $('#menu').innerHTML = `<div class="menu-head"><h1>درباره</h1><button class="plain" data-menu="close" aria-label="بستن">${I.close}</button></div>
       <p>یک بار مبدا و مقصد رو بذار، بعد همون مسیر رو در هر سرویس باز کن.</p>
-      <p class="note">این سایت مستقله و به اسنپ، تپسی، الوپیک یا بلد وابسته نیست. مکان‌های اخیر فقط در مرورگر خودت می‌مونن.</p>
+      <p class="note">این سایت مستقله و به اسنپ، تپسی، الوپیک یا بلد وابسته نیست. مکان‌های اخیر فقط در مرورگر خودت می‌مونن.</p>${LIVE ? '<p class="note">ورود در پنجره خود اسنپ و تپسی انجام می‌شه. شماره، کد و حسابت به چندمیشه نمی‌رسه.</p><div class="accounts"><button class="row" data-login="snapp"><span>حساب اسنپ</span><span class="act">ورود</span></button><button class="row" data-login="tapsi"><span>حساب تپسی</span><span class="act">ورود</span></button></div>' : ''}
       <button class="row" data-menu="clear"><span>مکان‌های اخیر</span><span class="act">پاک کردن</span></button>`;
     if (!$('#menu').open) $('#menu').showModal();
     return;
@@ -314,7 +321,13 @@ $('#menu').onchange = (e) => {
   for (const k in aborts) aborts[k].abort(); S.q = { cab: blank(), bike: blank(), courier: blank() }; openMenu();
   if (S.step === 'ride') quote(); else if (S.step !== 'dispatch') render();
 };
-const login = (site) => api('/api/login', { site }).then(() => toast('پنجره کروم باز شد. بعد از انجام کار، قیمت‌ها رو تازه کن.'), (e) => toast(e.message));
+const login = async (site) => {
+  try {
+    const r = await openLogin(site, S.step === 'ride' ? { mode: S.mode, origin: S.origin, destination: S.destination } : null);
+    if (r.opened) return toast('پنجره کروم باز شد. بعد از انجام کار، قیمت‌ها رو تازه کن.');
+    if (r.ok) { toast('ورود انجام شد'); if (S.step === 'ride') quote(); }
+  } catch (e) { toast(e.message); }
+};
 
 /* ---------- رویدادها ---------- */
 async function poll(id) {
